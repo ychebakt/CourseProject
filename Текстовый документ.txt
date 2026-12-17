@@ -1,0 +1,73 @@
+mkdir ~/lab2 && cd ~/lab2
+
+# 3.1 Генерация RSA приватного ключа 4096 бит
+openssl genrsa -out private.key 4096
+
+# 3.2 Извлечение публичного ключа в формате PEM
+openssl rsa -in private.key -pubout -out public.pem
+
+# 3.3 Создание запроса на подпись (CSR) с данными субъекта
+openssl req -new -key private.key -out request.csr -subj "/C=RU/ST=Arkhangelsk/L=Severodvinsk/O=AKT_SPbGUT/OU=IT/CN=student.local"
+
+# 3.4 Подпись запроса этим же ключом (выпуск самоподписного сертификата на 365 дней)
+openssl x509 -req -days 365 -in request.csr -signkey private.key -out certificate.crt
+
+
+
+
+# Установка пакета easy-rsa (если еще не установлен)
+sudo apt update && sudo apt install -y easy-rsa
+
+# 3.5 Создание пользователя ca для размещения PKI
+sudo adduser --disabled-password --gecos "" ca
+
+# 3.6 Создание в домашней папке пользователя ca каталога ca и копирование файлов easy-rsa
+sudo -u ca mkdir -p /home/ca/ca
+sudo cp -r /usr/share/easy-rsa/* /home/ca/ca/
+sudo chown -R ca:ca /home/ca/ca
+
+# Переход в каталог от имени пользователя ca
+sudo -iu ca bash -c '
+cd ~/ca
+
+# 3.7 Инициализация инфраструктуры открытых ключей и создание корневого УЦ (CA)
+./easyrsa init-pki
+EASYRSA_BATCH=1 EASYRSA_REQ_CN="AKT-Root-CA" ./easyrsa build-ca nopass
+
+# 3.8 Выпуск сертификата сервера
+EASYRSA_BATCH=1 ./easyrsa build-server-full server1 nopass
+
+# 3.9 Выпуск сертификата для сайта
+EASYRSA_BATCH=1 ./easyrsa build-server-full mysite.ru nopass
+'
+
+
+
+
+
+mkdir -p ~/lab2/group1 ~/lab2/group2
+
+# 3.10 Создание пары RSA ключей и файла с сообщением (Группа 1 и Группа 2)
+openssl genrsa -out ~/lab2/group1/g1_priv.pem 2048
+openssl rsa -in ~/lab2/group1/g1_priv.pem -pubout -out ~/lab2/group1/g1_pub.pem
+echo "Секретное сообщение от 1 группы" > ~/lab2/group1/msg1.txt
+
+openssl genrsa -out ~/lab2/group2/g2_priv.pem 2048
+openssl rsa -in ~/lab2/group2/g2_priv.pem -pubout -out ~/lab2/group2/g2_pub.pem
+echo "Ответное сообщение от 2 группы" > ~/lab2/group2/msg2.txt
+
+# 3.11 Обмен публичными ключами
+cp ~/lab2/group2/g2_pub.pem ~/lab2/group1/
+cp ~/lab2/group1/g1_pub.pem ~/lab2/group2/
+
+# 3.12 Шифрование своего сообщения публичным ключом второй группы
+openssl pkeyutl -encrypt -inkey ~/lab2/group1/g2_pub.pem -pubin -in ~/lab2/group1/msg1.txt -out ~/lab2/group1/msg1.enc
+
+# 3.13 Передача зашифрованного файла второй группе (и обратно для теста)
+cp ~/lab2/group1/msg1.enc ~/lab2/group2/
+openssl pkeyutl -encrypt -inkey ~/lab2/group2/g1_pub.pem -pubin -in ~/lab2/group2/msg2.txt -out ~/lab2/group2/msg2.enc
+cp ~/lab2/group2/msg2.enc ~/lab2/group1/
+
+# 3.14 Расшифровка сообщения своим приватным ключом и вывод на экран
+openssl pkeyutl -decrypt -inkey ~/lab2/group1/g1_priv.pem -in ~/lab2/group1/msg2.enc -out ~/lab2/group1/decrypted.txt
+cat ~/lab2/group1/decrypted.txt
